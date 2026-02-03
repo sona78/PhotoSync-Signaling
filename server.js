@@ -15,7 +15,12 @@ const io = new Server(httpServer, {
     origin: '*',
     methods: ['GET', 'POST']
   },
-  transports: ['websocket', 'polling']
+  transports: ['websocket', 'polling'],
+  // Increase timeouts to prevent premature disconnections
+  pingTimeout: 120000,    // 2 minutes - how long to wait for pong before closing
+  pingInterval: 60000,    // 1 minute - how often to send ping
+  connectTimeout: 120000, // 2 minutes - connection handshake timeout
+  upgradeTimeout: 60000   // 1 minute - transport upgrade timeout
 });
 
 // Store active rooms and connections
@@ -48,7 +53,7 @@ app.get('/stats', (req, res) => {
 });
 
 io.on('connection', (socket) => {
-  console.log(`[${new Date().toISOString()}] New connection: ${socket.id}`);
+  console.log(`[${new Date().toISOString()}] New connection: ${socket.id}, Transport: ${socket.conn.transport.name}`);
 
   // Desktop creates a room
   socket.on('create-room', ({ roomId, deviceToken }) => {
@@ -172,11 +177,10 @@ io.on('connection', (socket) => {
   });
 
   // Handle disconnect
-  socket.on('disconnect', () => {
-    console.log(`[${socket.id}] Disconnected`);
-
+  socket.on('disconnect', (reason) => {
     const roomId = socketToRoom.get(socket.id);
     const role = socketRoles.get(socket.id);
+    console.log(`[${socket.id}] Disconnected - Reason: ${reason}, Role: ${role}, Room: ${roomId}`);
 
     if (roomId && rooms.has(roomId)) {
       const room = rooms.get(roomId);
@@ -217,6 +221,9 @@ io.on('connection', (socket) => {
 
   // Ping/pong for connection health
   socket.on('ping', () => {
+    const role = socketRoles.get(socket.id);
+    const roomId = socketToRoom.get(socket.id);
+    console.log(`[${socket.id}] Heartbeat from ${role} in room ${roomId}`);
     socket.emit('pong', { timestamp: Date.now() });
   });
 });
